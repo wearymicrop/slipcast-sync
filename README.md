@@ -46,7 +46,10 @@ PYTHONPATH=src python3 -m slipcast_sync.cli serve --host 127.0.0.1 --port 8000
 - `GET /routes`：列出当前暴露的全部 HTTP 路由。
 - `GET /api/calibration`：获取当前激活的高压注浆标定版本。
 - `GET /api/molds/isolated`：查询因微裂泄压被隔离的模具工位记录。
-- `POST /api/cast/submit`：接入一批高压注浆采集数据并执行微批梯度累积与检查点提交。
+- `GET /api/cast/gaps`：查询等待补测的单通道缺测记录及其裁决规则与量化依据。
+- `GET /api/cast/ledger`：查询读数自然键账本（`ACTIVE` / `SUPERSEDED` 版本）。
+- `POST /api/cast/submit`：接入一批高压注浆采集数据（数值通道允许 `null` 缺测），执行微批梯度累积、缺测裁决与检查点提交；并发台架安全，复测自动修正。
+- `POST /api/cast/retest`：提交同台架补测读数，关闭挂起缺口并将补测纳入训练。
 - `POST /api/cast/audit`：执行五态批不变校验与坯体吃浆残差对账。
 - `POST /api/cast/rollback`：撤回指定异常批次工位并回滚至上一稳定检查点。
 

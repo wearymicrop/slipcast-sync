@@ -147,3 +147,74 @@ class JournalEntry:
     profile_id: str
     meta: dict[str, Any]
     ts: int
+
+
+@dataclass(frozen=True, slots=True)
+class LedgerUpsertResult:
+    """Outcome of registering one reading under its natural key (bench_id, reading_key)."""
+
+    bench_id: str
+    reading_key: str
+    version: int
+    disposition: str  # ACCEPTED | DUPLICATE | SUPERSEDED
+    prior_version: int | None
+    prior_submit_id: str | None
+    reading_blob: dict[str, Any]
+
+
+@dataclass(frozen=True, slots=True)
+class ChannelStat:
+    profile_id: str
+    bench_id: str
+    mold_slot: str
+    channel: str
+    count: int
+    mean: float
+    m2: float
+    cv: float
+
+    def as_payload(self) -> dict[str, Any]:
+        return {
+            "profile_id": self.profile_id,
+            "bench_id": self.bench_id,
+            "mold_slot": self.mold_slot,
+            "channel": self.channel,
+            "count": self.count,
+            "mean": self.mean,
+            "m2": self.m2,
+            "cv": self.cv,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class PendingGap:
+    gap_id: int
+    profile_id: str
+    bench_id: str
+    reading_key: str
+    mold_slot: str
+    missing_channels: tuple[str, ...]
+    reason_code: str
+    reading_blob: dict[str, Any]
+    created_at: int
+
+    def as_payload(self) -> dict[str, Any]:
+        return {
+            "gap_id": self.gap_id,
+            "profile_id": self.profile_id,
+            "bench_id": self.bench_id,
+            "reading_key": self.reading_key,
+            "mold_slot": self.mold_slot,
+            "missing_channels": list(self.missing_channels),
+            "reason_code": self.reason_code,
+            "reading": self.reading_blob,
+            "created_at": self.created_at,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class TailRebuildSummary:
+    pivot_submit_id: str
+    voided_snapshots: tuple[str, ...]
+    rebuilt_snapshots: tuple[str, ...]
+    active_snapshot: CastSnapshot

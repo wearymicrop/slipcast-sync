@@ -8,7 +8,7 @@ from slipcast_sync.cast_accum.contracts import (
     CastStepOutcome,
     ProfileDriftError,
 )
-from slipcast_sync.kiln_checkpoint.contracts import CalibrationProfile
+from slipcast_sync.kiln_checkpoint.contracts import CalibrationProfile, CastSnapshot
 from slipcast_sync.kiln_checkpoint.service import KilnCheckpointStore
 from slipcast_sync.mold_combine.contracts import MoldReductionPacket
 from slipcast_sync.mold_combine.service import MoldCombineService
@@ -25,13 +25,24 @@ class CastAccumController:
         self._store = store
         self._combiner = combiner or MoldCombineService()
 
-    def open_buffer(self, profile_id: str | None = None) -> CastGradientBuffer:
+    def open_buffer(
+        self,
+        profile_id: str | None = None,
+        anchor: CastSnapshot | None = None,
+    ) -> CastGradientBuffer:
         profile = (
             self._store.fetch_profile(profile_id)
             if profile_id is not None
             else self._store.active_profile()
         )
-        head = self._store.head_snapshot(profile.profile_id)
+        if anchor is not None:
+            if anchor.profile_id != profile.profile_id:
+                raise ProfileDriftError(
+                    f"anchor profile {anchor.profile_id} != active profile {profile.profile_id}"
+                )
+            head = anchor
+        else:
+            head = self._store.head_snapshot(profile.profile_id)
         return CastGradientBuffer(
             profile_id=profile.profile_id,
             rev_seq=profile.rev_seq,

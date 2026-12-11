@@ -9,14 +9,17 @@ from urllib.parse import urlsplit
 from slipcast_sync.cast_accum.contracts import ProfileDriftError
 from slipcast_sync.kiln_checkpoint.contracts import OptimisticLockError
 from slipcast_sync.pipeline import SlipcastWorkflow
-from slipcast_sync.slurry_intake.contracts import CutoffWindow
+from slipcast_sync.slurry_intake.contracts import CutoffWindow, StationReading
 
 ENDPOINT_TABLE = (
     ("GET", "/healthz", "on_healthz"),
     ("GET", "/routes", "on_routes"),
     ("GET", "/api/calibration", "on_get_calibration"),
     ("GET", "/api/molds/isolated", "on_get_isolated"),
+    ("GET", "/api/cast/gaps", "on_get_gaps"),
+    ("GET", "/api/cast/ledger", "on_get_ledger"),
     ("POST", "/api/cast/submit", "on_post_submit"),
+    ("POST", "/api/cast/retest", "on_post_retest"),
     ("POST", "/api/cast/audit", "on_post_audit"),
     ("POST", "/api/cast/rollback", "on_post_rollback"),
 )
@@ -76,6 +79,20 @@ class SlipcastApiRouter:
         rows = self.workflow.store.fetch_isolated_molds(limit=50)
         return int(HTTPStatus.OK), {"total": len(rows), "molds": [r.as_payload() for r in rows]}
 
+    def on_get_gaps(self, req: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+        pid = req.get("profile_id")
+        return int(HTTPStatus.OK), self.workflow.pending_gaps(
+            profile_id=str(pid) if pid is not None else None,
+            limit=int(req.get("limit", 100)),
+        )
+
+    def on_get_ledger(self, req: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+        pid = req.get("profile_id")
+        rows = self.workflow.store.ledger_status(
+            profile_id=str(pid) if pid is not None else None
+        )
+        return int(HTTPStatus.OK), {"total": len(rows), "entries": rows}
+
     def on_post_submit(self, req: dict[str, Any]) -> tuple[int, dict[str, Any]]:
         win = CutoffWindow(cutoff_start=int(req["cutoff_start"]), cutoff_end=int(req["cutoff_end"]))
         readings = self.workflow.intake.load_readings(req["readings"])
@@ -86,6 +103,26 @@ class SlipcastApiRouter:
             window=win,
             chunk_size=int(req.get("chunk_size", 4)),
             profile_id=str(pid) if pid is not None else None,
+        )
+        return int(HTTPStatus.OK), res
+
+    def on_post_retest(self, req: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+        win = CutoffWindow(cutoff_start=int(req["cutoff_start"]), cutoff_end=int(req["cutoff_end"]))
+        retest = StationReading.parse(req["reading"])
+        if retest.bench_id != str(req["bench_id"]) or retest.reading_key != str(req["reading_key"]):
+            return int(HTTPStatus.BAD_REQUEST), {
+                "error": "retest reading identity must match bench_id/reading_key in path",
+                "code": "IDENTITY_MISMATCH",
+            }
+        pid = req.get("profile_id")
+        res = self.workflow.resolve_gap(
+            bench_id=str(req["bench_id"]),
+            reading_key=str(req["reading_key"]),
+            retest_reading=req["reading"],
+            window=win,
+            chunk_size=int(req.get("chunk_size", 4)),
+            profile_id=str(pid) if pid is not None else None,
+            submit_id=str(req["submit_id"]) if req.get("submit_id") is not None else None,
         )
         return int(HTTPStatus.OK), res
 

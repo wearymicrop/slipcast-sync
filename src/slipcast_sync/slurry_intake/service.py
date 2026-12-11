@@ -7,10 +7,12 @@ from slipcast_sync.kiln_checkpoint.contracts import CalibrationProfile
 from slipcast_sync.kiln_checkpoint.service import KilnCheckpointStore
 from slipcast_sync.slurry_intake.contracts import (
     CutoffWindow,
+    GapDecision,
     IntakeEnvelope,
     MaskedStationFrame,
     StationReading,
 )
+from slipcast_sync.slurry_intake.gap_policy import MissingGapArbiter
 
 EMPTY_MOLD_MARKERS = frozenset({"EMPTY", "BLANK", "DUMMY", "NONE", ""})
 FAULT_SENTINELS = (-999.0, -9999.0, -1e9, 999999.0)
@@ -19,14 +21,20 @@ FAULT_SENTINELS = (-999.0, -9999.0, -1e9, 999999.0)
 class SlurryIntakeGateway:
     """Filters future-timestamp leakage and assigns zero-contribution masks to empty molds."""
 
-    def __init__(self, store: KilnCheckpointStore) -> None:
+    def __init__(self, store: KilnCheckpointStore, gap_arbiter: MissingGapArbiter | None = None) -> None:
         self._store = store
+        self._gaps = gap_arbiter or MissingGapArbiter(store)
+
+    @property
+    def gap_arbiter(self) -> MissingGapArbiter:
+        return self._gaps
 
     def filter_and_mask(
         self,
         readings: Sequence[StationReading],
         window: CutoffWindow,
         profile_id: str | None = None,
+        persist_gaps: bool = False,
     ) -> IntakeEnvelope:
         window.validate()
         profile = (
@@ -40,7 +48,11 @@ class SlurryIntakeGateway:
         future_trimmed = 0
         expired_trimmed = 0
         faulty_rows = 0
+        imputed_rows = 0
+        held_rows = 0
+        rejected_rows = 0
         lot_set: set[str] = set()
+        gap_decisions: list[GapDecision] = []
 
         for rd in readings:
             if rd.epoch_sec > window.cutoff_end or (
@@ -60,6 +72,61 @@ class SlurryIntakeGateway:
             if status == "FAULT":
                 faulty_rows += 1
                 frames.append(self._zero_frame(rd, profile, tag))
+                continue
+
+            if rd.missing_channels:
+                base_weight = (
+                    self._pressure_weight(rd.numeric_or_raise("injection_bar"))
+                    if "injection_bar" not in rd.missing_channels
+                    else 1.0
+                )
+                decision = self._gaps.adjudicate(rd, profile.profile_id, base_weight)
+                gap_decisions.append(decision)
+                if persist_gaps and decision.action == "HOLD_RETEST":
+                    self._store.register_pending_gap(
+                        profile_id=profile.profile_id,
+                        bench_id=rd.bench_id,
+                        reading_key=rd.reading_key,
+                        mold_slot=rd.mold_slot,
+                        missing_channels=decision.missing_channels,
+                        reason_code=decision.reason_code,
+                        reading_blob=rd.dump(),
+                    )
+                if decision.action == "HOLD_RETEST":
+                    held_rows += 1
+                    frames.append(self._zero_frame(rd, profile, decision.reason_code))
+                    continue
+                if decision.action == "REJECT":
+                    rejected_rows += 1
+                    frames.append(self._zero_frame(rd, profile, decision.reason_code))
+                    continue
+
+                # IMPUTE: historical estimate fills the channel; uncertainty factor
+                # down-weights the row so an imputed sample can never count as a full one.
+                imputed_rows += 1
+                filled = self._apply_imputation(rd, decision.imputed_values)
+                pressure_weight = self._pressure_weight(filled.injection_bar)
+                thick_wall = filled.injection_bar >= profile.thick_wall_bar_min
+                frames.append(
+                    MaskedStationFrame(
+                        reading_key=rd.reading_key,
+                        bench_id=rd.bench_id,
+                        mold_slot=rd.mold_slot,
+                        batch_lot=rd.batch_lot,
+                        profile_id=profile.profile_id,
+                        epoch_sec=rd.epoch_sec,
+                        specific_gravity=filled.specific_gravity,
+                        thixotropy_idx=filled.thixotropy_idx,
+                        injection_bar=filled.injection_bar,
+                        absorption_rate=filled.absorption_rate,
+                        slot_weight=round(pressure_weight * decision.weight_factor, 6),
+                        thick_wall_cycle=thick_wall,
+                        mask_tag=f"IMPUTED:{','.join(sorted(decision.imputed_values))}",
+                        imputed_channels=tuple(sorted(decision.imputed_values)),
+                        base_slot_weight=pressure_weight,
+                    )
+                )
+                lot_set.add(rd.batch_lot)
                 continue
 
             live_rows += 1
@@ -95,6 +162,10 @@ class SlurryIntakeGateway:
             expired_trimmed=expired_trimmed,
             faulty_sensor_rows=faulty_rows,
             active_lots=tuple(sorted(lot_set)),
+            gap_decisions=tuple(gap_decisions),
+            imputed_rows=imputed_rows,
+            held_rows=held_rows,
+            rejected_gap_rows=rejected_rows,
         )
 
     def slice_batches(
@@ -136,13 +207,50 @@ class SlurryIntakeGateway:
         return tuple(StationReading.parse(obj) for obj in items)
 
     @staticmethod
+    def _apply_imputation(
+        rd: StationReading,
+        imputed_values: dict[str, float],
+    ) -> StationReading:
+        values = {
+            "specific_gravity": rd.specific_gravity,
+            "thixotropy_idx": rd.thixotropy_idx,
+            "injection_bar": rd.injection_bar,
+            "absorption_rate": rd.absorption_rate,
+        }
+        for channel, value in imputed_values.items():
+            values[channel] = float(value)
+        return StationReading(
+            reading_key=rd.reading_key,
+            bench_id=rd.bench_id,
+            mold_slot=rd.mold_slot,
+            epoch_sec=rd.epoch_sec,
+            specific_gravity=values["specific_gravity"],
+            thixotropy_idx=values["thixotropy_idx"],
+            injection_bar=values["injection_bar"],
+            absorption_rate=values["absorption_rate"],
+            slot_empty=rd.slot_empty,
+            batch_lot=rd.batch_lot,
+            missing_channels=rd.missing_channels,
+        )
+
+    @staticmethod
     def _inspect_reading(rd: StationReading) -> tuple[str, str]:
         if rd.slot_empty or rd.mold_slot.strip().upper() in EMPTY_MOLD_MARKERS:
             return "EMPTY", "EMPTY_MOLD_SLOT"
-        if rd.injection_bar <= 0.0 or rd.specific_gravity <= 0.0:
+        if rd.injection_bar is not None and rd.injection_bar <= 0.0:
             return "EMPTY", "NON_POSITIVE_FEED"
-        nums = (rd.specific_gravity, rd.thixotropy_idx, rd.injection_bar, rd.absorption_rate)
+        if rd.specific_gravity is not None and rd.specific_gravity <= 0.0:
+            return "EMPTY", "NON_POSITIVE_FEED"
+        nums = (
+            rd.specific_gravity,
+            rd.thixotropy_idx,
+            rd.injection_bar,
+            rd.absorption_rate,
+        )
         for v in nums:
+            if v is None:
+                # Explicit nulls are handled by the gap arbiter, not the fault path.
+                continue
             if not math.isfinite(v):
                 return "FAULT", "NON_FINITE_READING"
             if v in FAULT_SENTINELS:
