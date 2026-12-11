@@ -1,0 +1,9 @@
+services:
+  app:
+    build:
+      context: .
+    ports:
+      - "18517:8000"
+    environment:
+      SLIPCAST_WAL_DB: "/tmp/slipcast_kiln.sqlite3"
+    restart: unless-stopped

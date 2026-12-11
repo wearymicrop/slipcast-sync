@@ -1,0 +1,17 @@
+{
+  "submit_id": "cast-run-20261209-a",
+  "cutoff_start": 1765300000,
+  "cutoff_end": 1765303600,
+  "readings": [
+    {"reading_key": "M-001", "bench_id": "B01", "mold_slot": "C01", "epoch_sec": 1765300200, "specific_gravity": 1.84, "thixotropy_idx": 1.41, "injection_bar": 17.2, "absorption_rate": 1.98, "slot_empty": false, "batch_lot": "lot-north-1"},
+    {"reading_key": "M-002", "bench_id": "B01", "mold_slot": "C02", "epoch_sec": 1765300400, "specific_gravity": 1.80, "thixotropy_idx": 1.50, "injection_bar": 15.4, "absorption_rate": 1.74, "slot_empty": false, "batch_lot": "lot-north-1"},
+    {"reading_key": "M-003", "bench_id": "B02", "mold_slot": "C03", "epoch_sec": 1765300600, "specific_gravity": 1.86, "thixotropy_idx": 1.38, "injection_bar": 22.5, "absorption_rate": 2.42, "slot_empty": false, "batch_lot": "lot-north-2"},
+    {"reading_key": "M-004", "bench_id": "B02", "mold_slot": "C04", "epoch_sec": 1765300800, "specific_gravity": 1.79, "thixotropy_idx": 1.54, "injection_bar": 14.8, "absorption_rate": 1.68, "slot_empty": false, "batch_lot": "lot-north-2"},
+    {"reading_key": "M-005", "bench_id": "B03", "mold_slot": "EMPTY", "epoch_sec": 1765301000, "specific_gravity": 0.0, "thixotropy_idx": 0.0, "injection_bar": 0.0, "absorption_rate": 0.0, "slot_empty": true, "batch_lot": "lot-pad"},
+    {"reading_key": "M-006", "bench_id": "B03", "mold_slot": "C05", "epoch_sec": 1765301200, "specific_gravity": 1.83, "thixotropy_idx": 1.43, "injection_bar": 16.8, "absorption_rate": 1.94, "slot_empty": false, "batch_lot": "lot-south-1"},
+    {"reading_key": "M-007", "bench_id": "B04", "mold_slot": "C06", "epoch_sec": 1765301400, "specific_gravity": 1.85, "thixotropy_idx": 1.40, "injection_bar": 18.0, "absorption_rate": 2.09, "slot_empty": false, "batch_lot": "lot-south-1"},
+    {"reading_key": "M-008", "bench_id": "B04", "mold_slot": "C07", "epoch_sec": 1765301600, "specific_gravity": 1.81, "thixotropy_idx": 1.48, "injection_bar": 21.8, "absorption_rate": 2.31, "slot_empty": false, "batch_lot": "lot-south-2"},
+    {"reading_key": "M-009", "bench_id": "B05", "mold_slot": "C08", "epoch_sec": 1765301800, "specific_gravity": 1.78, "thixotropy_idx": 1.56, "injection_bar": 15.0, "absorption_rate": 1.66, "slot_empty": false, "batch_lot": "lot-south-2"},
+    {"reading_key": "M-010", "bench_id": "B05", "mold_slot": "C09", "epoch_sec": 1765305000, "specific_gravity": 1.90, "thixotropy_idx": 1.30, "injection_bar": 20.0, "absorption_rate": 2.50, "slot_empty": false, "batch_lot": "lot-future"}
+  ]
+}
